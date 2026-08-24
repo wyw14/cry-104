@@ -103,6 +103,10 @@ func NewApp(dataDirectory string) (*App, error) {
 	primary := valve.NewPrimaryService()
 	circulation := exchanger.NewCirculationRunner(pumpRunner)
 	antifreeze := protection.NewAntifreeze(circulation)
+	// Bind antifreeze sessions to the process lifetime, not to any HTTP request,
+	// so a dropped operator connection never stops station protection. Sessions
+	// only end on an explicit Stop or when Close shuts the service down.
+	antifreeze.StartBackground(context.Background())
 	warmup := exchanger.NewWarmupService(stations)
 	relief := valve.NewReliefService(2 * time.Millisecond)
 	boundaries := valve.NewBoundaryService()
