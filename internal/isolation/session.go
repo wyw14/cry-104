@@ -64,21 +64,32 @@ func (s *Service) Isolate(ctx context.Context, sectionID, actor string) (Session
 	}); err != nil {
 		return s.fail(session, err)
 	}
+	// Establish the relief path first. Closing boundary valves before the
+	// relief channel is confirmed traps a sealed, pressurized water segment
+	// between the two boundaries and risks a secondary pipe burst. Only after
+	// the relief valve is verifiably open may a boundary be closed.
+	proof, err := s.relief.Open(ctx, section.ReliefValve, session.ID)
+	if err != nil {
+		return s.fail(session, err)
+	}
+	if !proof.Open {
+		return s.fail(session, fmt.Errorf("relief valve %s did not open", section.ReliefValve))
+	}
+	session.Relief = proof
+	s.save(session)
 	session.Status = StatusClosingBoundary
 	s.save(session)
 	for _, valveID := range section.BoundaryValves {
-		boundary, err := s.boundaries.Close(ctx, valveID, session.ID, valve.ReliefProof{SessionID: session.ID, Open: true})
+		boundary, err := s.boundaries.Close(ctx, valveID, session.ID, proof)
 		if err != nil {
+			// A boundary closure failed; the section is not yet sealed, but a
+			// relief channel is open, so remaining pressure has a path out.
+			// Do not attempt further closures that could complete the seal.
 			return s.fail(session, err)
 		}
 		session.Boundaries = append(session.Boundaries, boundary)
 		s.save(session)
 	}
-	proof, err := s.relief.Open(ctx, section.ReliefValve, session.ID)
-	if err != nil {
-		return s.fail(session, err)
-	}
-	session.Relief = proof
 	if _, err := s.state.Update(section.ZoneID, func(zone *network.Zone) error {
 		zone.Phase = network.PhaseIsolated
 		return nil
