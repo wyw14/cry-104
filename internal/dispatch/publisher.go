@@ -26,7 +26,11 @@ func (p *Publisher) Publish(planID, actor string) (Plan, error) {
 	if plan.Status != PlanCalculating {
 		return plan, fmt.Errorf("plan %s is %s", plan.ID, plan.Status)
 	}
-	if err := p.targets.Publish(plan.Targets); err != nil {
+	// Compare the plan against the live target revision before applying. A
+	// manual hold (or any other target change) taken while this calculation
+	// was in flight bumps the revision, so a stale result is rejected as a
+	// whole instead of overriding held stations with automatic values.
+	if err := p.targets.CompareAndPublish(plan.SourceRevision, plan.Targets); err != nil {
 		plan.Status = PlanStale
 		plan.Message = err.Error()
 		p.planner.save(plan)
