@@ -47,9 +47,14 @@ func (r *FlowReceipts) Record(receipt FlowReceipt) error {
 func (r *FlowReceipts) Confirmed(stationID, exchangerID, operationID string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	// The receipt must belong to this exact station, exchanger, and switch
+	// operation. A residual stable flow from a just-drained exchanger (same
+	// station, different exchanger/operation) must never authorize primary
+	// admission for the target exchanger, or the primary valve opens before
+	// the new secondary loop has built flow and the plate outlet suffers a
+	// thermal shock.
 	for index := len(r.receipts) - 1; index >= 0; index-- {
-		receipt := r.receipts[index]
-		if receipt.StationID == stationID && receipt.Stable && receipt.LitersSecond > 0 {
+		if r.receipts[index].Matches(stationID, exchangerID, operationID) {
 			return true
 		}
 	}
